@@ -254,9 +254,17 @@ public class ServerService extends Service {
                 "Memasang paket pendukung...") != 0) {
             throw new IOException("Paket pendukung gagal dipasang");
         }
-        if (run(guest("npm install -g n8n@2 --no-audit --no-fund --loglevel http"),
-                "Memasang n8n (bisa 10-30 menit, jangan tutup aplikasi)...") != 0) {
-            throw new IOException("n8n gagal dipasang");
+        // Unduhan yang sudah selesai tersimpan di cache npm, jadi percobaan ulang melanjutkannya.
+        String npm = "npm install -g n8n@2 --no-audit --no-fund --loglevel http "
+                + "--prefer-offline --maxsockets 4 --fetch-retries 6 "
+                + "--fetch-retry-mintimeout 20000 --fetch-timeout 600000 "
+                + "&& test -e /opt/node/bin/n8n";
+        int tries = 5;
+        for (int i = 1; run(guest(npm), "Memasang n8n (percobaan " + i + " dari " + tries
+                + ", jangan tutup aplikasi)...") != 0; i++) {
+            if (i == tries) throw new IOException("n8n gagal dipasang");
+            status = "Pemasangan terputus, mencoba lagi sebentar lagi...";
+            Thread.sleep(30000);
         }
         installed.createNewFile();
     }
