@@ -1,0 +1,269 @@
+package io.github.n8nluna;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.Base64;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.util.UUID;
+
+public class MainActivity extends Activity {
+    private static final String URL_N8N = "http://localhost:" + ServerService.PORT;
+    private static final int PICK_FILE = 2;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    /** Hanya skrip yang disuntikkan aplikasi yang tahu token ini. */
+    private final String token = UUID.randomUUID().toString();
+    private WebView web;
+    private TextView status;
+    private boolean loaded;
+    private ValueCallback<Uri[]> fileCallback;
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (ServerService.ready && !loaded) {
+                loaded = true;
+                web.loadUrl(URL_N8N);
+                web.setVisibility(View.VISIBLE);
+                status.setVisibility(View.GONE);
+            } else if (!ServerService.ready) {
+                loaded = false;
+                web.setVisibility(View.INVISIBLE);
+                status.setVisibility(View.VISIBLE);
+                status.setText(ServerService.status);
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout root = new FrameLayout(this);
+
+        web = new WebView(this);
+        web.setVisibility(View.INVISIBLE);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        web.addJavascriptInterface(new Bridge(), "N8nLuna");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String host = request.getUrl().getHost();
+                if ("localhost".equals(host) || "127.0.0.1".equals(host)) return false;
+                open(request.getUrl());
+                return true;
+            }
+        });
+        // Perlu untuk dialog konfirmasi dan impor file workflow.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*");
+                try {
+                    startActivityForResult(pick, PICK_FILE);
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+        // Ekspor workflow berupa blob: baca isinya di halaman, lalu simpan ke folder Download.
+        web.setDownloadListener((url, agent, disposition, mime, length) -> {
+            if (!url.startsWith("blob:")) {
+                open(Uri.parse(url));
+                return;
+            }
+            web.evaluateJavascript("fetch('" + url.replace("'", "%27") + "')"
+                    + ".then(r=>r.blob()).then(b=>{const f=new FileReader();"
+                    + "f.onload=()=>N8nLuna.save('" + token + "',f.result.split(',')[1],b.type);"
+                    + "f.readAsDataURL(b);})", null);
+        });
+
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(48, 48, 48, 48);
+        status.setOnClickListener(v -> startServer());
+
+        // Tombol kecil untuk membuka menu.
+        TextView menu = new TextView(this);
+        menu.setText("\u22ee");
+        menu.setTextSize(22);
+        menu.setTextColor(0xffffffff);
+        menu.setBackgroundColor(0x99171433);
+        menu.setGravity(Gravity.CENTER);
+        menu.setOnClickListener(v -> showMenu());
+        int size = (int) (36 * getResources().getDisplayMetrics().density);
+        FrameLayout.LayoutParams corner =
+                new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.END);
+        corner.setMargins(0, 0, size / 3, size * 2);
+
+        root.addView(web);
+        root.addView(status);
+        root.addView(menu, corner);
+        setContentView(root);
+
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                    new String[] {Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1);
+        }
+        startServer();
+        handler.post(poll);
+        openMenuIfAsked(getIntent());
+    }
+
+    private class Bridge {
+        @JavascriptInterface
+        public void save(String key, String base64, String mime) {
+            if (!token.equals(key)) return;
+            String ext = mime.contains("json") ? ".json" : mime.contains("csv") ? ".csv" : ".bin";
+            File file = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS),
+                    "n8n-" + System.currentTimeMillis() + ext);
+            String message;
+            try (OutputStream out = new FileOutputStream(file)) {
+                out.write(Base64.decode(base64, Base64.DEFAULT));
+                message = "Tersimpan di Download: " + file.getName();
+            } catch (Exception e) {
+                message = "Gagal menyimpan: " + e.getMessage();
+            }
+            String text = message;
+            handler.post(() -> Toast.makeText(MainActivity.this, text,
+                    Toast.LENGTH_LONG).show());
+        }
+    }
+
+    private void open(Uri uri) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        } catch (Exception e) {
+            Toast.makeText(this, "Tidak bisa membuka tautan", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showMenu() {
+        String[] items = {"Muat ulang", "Buka di Chrome (untuk login OAuth)",
+                "Izinkan jalan di latar belakang", "Lihat log"};
+        new AlertDialog.Builder(this)
+                .setTitle("n8n")
+                .setItems(items, (dialog, which) -> {
+                    if (which == 0) {
+                        web.reload();
+                    } else if (which == 1) {
+                        open(Uri.parse(URL_N8N));
+                    } else if (which == 2) {
+                        try {
+                            startActivity(new Intent(
+                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                    Uri.parse("package:" + getPackageName())));
+                        } catch (ActivityNotFoundException e) {
+                            startActivity(new Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.parse("package:" + getPackageName())));
+                        }
+                    } else {
+                        TextView text = new TextView(this);
+                        text.setText(ServerService.log());
+                        text.setTextIsSelectable(true);
+                        text.setPadding(32, 32, 32, 32);
+                        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                        scroll.addView(text);
+                        new AlertDialog.Builder(this)
+                                .setTitle("Log")
+                                .setView(scroll)
+                                .setPositiveButton("Tutup", null)
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    private void openMenuIfAsked(Intent intent) {
+        if (!"settings".equals(intent.getAction())) return;
+        intent.setAction(Intent.ACTION_MAIN);
+        showMenu();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openMenuIfAsked(intent);
+    }
+
+    /** Ctrl+Alt+M membuka menu saat memakai keyboard fisik. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_M && event.isCtrlPressed()
+                && event.isAltPressed()) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                showMenu();
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request != PICK_FILE || fileCallback == null) return;
+        fileCallback.onReceiveValue(
+                WebChromeClient.FileChooserParams.parseResult(result, data));
+        fileCallback = null;
+    }
+
+    private void startServer() {
+        startForegroundService(new Intent(this, ServerService.class));
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (loaded && web.canGoBack()) web.goBack();
+        else moveTaskToBack(true);
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacks(poll);
+        web.destroy();
+        super.onDestroy();
+    }
+}

@@ -1,0 +1,39 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'io.github.n8nluna'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.n8nluna'
+        minSdk 26
+        // Sengaja 28: Android melarang menjalankan program unduhan pada target 29+.
+        targetSdk 28
+        def build = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+        versionCode build
+        versionName "1.${build}"
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        debug {
+            // Kunci tetap, supaya APK baru bisa menimpa yang lama.
+            def key = System.getenv('APP_KEYSTORE')
+            if (key && file(key).length() > 0) storeFile file(key)
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += '**/*.so'
+        }
+    }
+
+    lint { checkReleaseBuilds false }
+}

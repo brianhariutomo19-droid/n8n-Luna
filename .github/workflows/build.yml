@@ -1,0 +1,42 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - name: Ambil komponen
+        run: python3 scripts/fetch_deps.py
+      # Kunci tanda tangan dibuat sekali lalu disimpan di cache, tidak masuk repo.
+      - name: Ambil kunci tanda tangan
+        uses: actions/cache@v4
+        with:
+          path: ~/app-key
+          key: n8n-luna-signing-v1
+      - name: Build
+        run: |
+          export APP_KEYSTORE="$HOME/app-key/app.keystore"
+          if [ ! -f "$APP_KEYSTORE" ]; then
+            mkdir -p "$HOME/app-key"
+            keytool -genkeypair -keystore "$APP_KEYSTORE" -storetype pkcs12 -alias androiddebugkey -storepass android -keypass android -dname CN=n8nLuna -keyalg RSA -keysize 2048 -validity 10000
+          fi
+          gradle --no-daemon assembleDebug
+      - name: Rilis APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSI="n8n-v1.${{ github.run_number }}"
+          cp app/build/outputs/apk/debug/app-debug.apk "$VERSI.apk"
+          gh release create "$VERSI" "$VERSI.apk" --latest --title "$VERSI" --notes "Build percobaan" --target "${{ github.sha }}"
