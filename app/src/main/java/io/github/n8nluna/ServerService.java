@@ -55,7 +55,7 @@ public class ServerService extends Service {
     private static void addLog(String line) {
         synchronized (LOG) {
             LOG.add(line);
-            while (LOG.size() > 200) LOG.remove();
+            while (LOG.size() > 3000) LOG.remove();
         }
     }
 
@@ -113,7 +113,7 @@ public class ServerService extends Service {
             serve();
         } catch (Exception e) {
             if (!stopped) {
-                status = "Gagal: " + e.getMessage() + "\n\n" + lastLines(8)
+                status = "Gagal: " + e.getMessage() + "\n\n" + errors(10)
                         + "\n\nKetuk untuk mencoba lagi.";
             }
         } finally {
@@ -172,17 +172,47 @@ public class ServerService extends Service {
     /** Jalankan sampai selesai, simpan keluarannya, kembalikan kode keluar. */
     private int run(ProcessBuilder pb, String label) throws Exception {
         if (stopped) throw new InterruptedException();
+        long start = System.currentTimeMillis();
         Process p = pb.start();
         process = p;
+        // Hitung waktu tetap jalan walau tidak ada keluaran baru.
+        String[] last = {""};
+        if (label != null) {
+            new Thread(() -> {
+                while (p.isAlive() && !stopped) {
+                    long sec = (System.currentTimeMillis() - start) / 1000;
+                    status = label + "\nSudah " + sec / 60 + " menit " + sec % 60
+                            + " detik\n\n" + last[0];
+                    try {
+                        Thread.sleep(1000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }).start();
+        }
         try (BufferedReader r = new BufferedReader(
                 new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
                 addLog(line);
-                if (label != null) status = label + "\n\n" + line;
+                last[0] = line;
             }
         }
         return p.waitFor();
+    }
+
+    /** Baris error pertama lebih berguna daripada baris terakhir. */
+    private static String errors(int count) {
+        StringBuilder out = new StringBuilder();
+        for (String line : log().split("\n")) {
+            if (count > 0 && (line.contains("gyp ERR") || line.startsWith("npm error")
+                    || line.startsWith("E: ") || line.contains("Error:"))) {
+                out.append(line).append('\n');
+                count--;
+            }
+        }
+        return out.length() > 0 ? out.toString() : lastLines(8);
     }
 
     private void install() throws Exception {
@@ -220,7 +250,7 @@ public class ServerService extends Service {
         }
 
         if (run(guest("apt-get update && DEBIAN_FRONTEND=noninteractive "
-                + "apt-get install -y ca-certificates python3 make g++ git"),
+                + "apt-get install -y ca-certificates python3 python3-setuptools make g++ git"),
                 "Memasang paket pendukung...") != 0) {
             throw new IOException("Paket pendukung gagal dipasang");
         }

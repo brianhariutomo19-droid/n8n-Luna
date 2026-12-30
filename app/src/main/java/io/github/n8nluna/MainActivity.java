@@ -211,6 +211,10 @@ public class MainActivity extends Activity {
                                 .setTitle("Log")
                                 .setView(scroll)
                                 .setPositiveButton("Tutup", null)
+                                .setNeutralButton("Salin log", (d, w) ->
+                                        getSystemService(android.content.ClipboardManager.class)
+                                                .setPrimaryClip(android.content.ClipData
+                                                        .newPlainText("log", ServerService.log())))
                                 .show();
                     }
                 })
