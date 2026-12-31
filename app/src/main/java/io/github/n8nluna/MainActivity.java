@@ -182,7 +182,7 @@ public class MainActivity extends Activity {
 
     private void showMenu() {
         String[] items = {"Muat ulang", "Buka di Chrome (untuk login OAuth)",
-                "Izinkan jalan di latar belakang", "Lihat log"};
+                "Izinkan jalan di latar belakang", "Lihat log", "Alamat publik (tunnel)"};
         new AlertDialog.Builder(this)
                 .setTitle("n8n")
                 .setItems(items, (dialog, which) -> {
@@ -200,6 +200,8 @@ public class MainActivity extends Activity {
                                     Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                                     Uri.parse("package:" + getPackageName())));
                         }
+                    } else if (which == 4) {
+                        askPublicUrl();
                     } else {
                         TextView text = new TextView(this);
                         text.setText(ServerService.log());
@@ -217,6 +219,35 @@ public class MainActivity extends Activity {
                                                         .newPlainText("log", ServerService.log())))
                                 .show();
                     }
+                })
+                .show();
+    }
+
+    private void askPublicUrl() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setSingleLine(true);
+        input.setHint("https://....trycloudflare.com");
+        input.setText(getSharedPreferences("server", MODE_PRIVATE).getString("url", ""));
+        new AlertDialog.Builder(this)
+                .setTitle("Alamat publik (kosongkan untuk lokal)")
+                .setView(input)
+                .setNegativeButton("Batal", null)
+                .setPositiveButton("Simpan", (d, w) -> {
+                    String url = input.getText().toString().trim();
+                    if (!url.isEmpty()) {
+                        Uri uri = Uri.parse(url);
+                        if (!"https".equals(uri.getScheme()) || uri.getHost() == null) {
+                            Toast.makeText(this, "Alamat harus diawali https://",
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        // Buang path, misalnya /mcp-server/http.
+                        url = "https://" + uri.getAuthority() + "/";
+                    }
+                    getSharedPreferences("server", MODE_PRIVATE).edit()
+                            .putString("url", url).apply();
+                    startForegroundService(
+                            new Intent(this, ServerService.class).setAction("restart"));
                 })
                 .show();
     }

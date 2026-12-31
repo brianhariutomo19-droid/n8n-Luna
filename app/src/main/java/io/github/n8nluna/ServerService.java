@@ -71,7 +71,25 @@ public class ServerService extends Service {
             return START_NOT_STICKY;
         }
         startForeground(1, notification());
-        if (worker == null || !worker.isAlive()) {
+        if (intent != null && "restart".equals(intent.getAction())
+                && worker != null && worker.isAlive()) {
+            Thread old = worker;
+            stopped = true;
+            ready = false;
+            status = "Menyalakan ulang n8n...";
+            old.interrupt();
+            if (process != null) process.destroy();
+            worker = new Thread(() -> {
+                try {
+                    old.join();
+                } catch (InterruptedException e) {
+                    return;
+                }
+                stopped = false;
+                runAll();
+            });
+            worker.start();
+        } else if (worker == null || !worker.isAlive()) {
             stopped = false;
             worker = new Thread(this::runAll);
             worker.start();
@@ -331,6 +349,14 @@ public class ServerService extends Service {
         env.put("GENERIC_TIMEZONE", zone);
         env.put("TZ", zone);
         env.put("NODE_OPTIONS", "--require /opt/netfix.js");
+
+        // Alamat tunnel, supaya OAuth dan webhook tidak menunjuk ke localhost.
+        String url = getSharedPreferences("server", MODE_PRIVATE).getString("url", "");
+        if (!url.isEmpty()) {
+            env.put("N8N_EDITOR_BASE_URL", url);
+            env.put("WEBHOOK_URL", url);
+            env.put("N8N_PROXY_HOPS", "1");
+        }
 
         Process p = pb.start();
         process = p;
