@@ -1,4 +1,4 @@
-# n8n (Luna)
+# Luna Agents
 
 Aplikasi Android (arm64) tidak resmi untuk menjalankan [n8n](https://github.com/n8n-io/n8n)
 langsung di HP. Proyek ini tidak berafiliasi dengan n8n GmbH.

@@ -101,7 +101,7 @@ public class ServerService extends Service {
     private Notification notification() {
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(
-                "server", "Server n8n", NotificationManager.IMPORTANCE_LOW));
+                "server", "Server Luna Agents", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1,
@@ -112,7 +112,7 @@ public class ServerService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, "server")
                 .setSmallIcon(R.drawable.icon)
-                .setContentTitle("n8n berjalan")
+                .setContentTitle("Luna Agents berjalan")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Matikan", stop).build())
                 .addAction(new Notification.Action.Builder(null, "Pengaturan", settings).build())
