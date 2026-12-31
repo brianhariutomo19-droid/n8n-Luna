@@ -115,7 +115,7 @@ public class ServerService extends Service {
                 .setContentTitle("n8n berjalan")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "Matikan", stop).build())
-                .addAction(new Notification.Action.Builder(null, "Menu", settings).build())
+                .addAction(new Notification.Action.Builder(null, "Pengaturan", settings).build())
                 .build();
     }
 

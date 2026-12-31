@@ -5,7 +5,14 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Rect;
+import android.os.Build;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -35,6 +42,14 @@ import java.util.UUID;
 public class MainActivity extends Activity {
     private static final String URL_N8N = "http://localhost:" + ServerService.PORT;
     private static final int PICK_FILE = 2;
+    private static final String[] DISPLAY_NAMES = {"Otomatis (ikut putaran HP)",
+            "Lanskap kiri", "Lanskap kanan", "Potrait", "Potrait terbalik"};
+    private static final int[] DISPLAY_MODES = {
+            ActivityInfo.SCREEN_ORIENTATION_FULL_USER,
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** Hanya skrip yang disuntikkan aplikasi yang tahu token ini. */
@@ -42,6 +57,8 @@ public class MainActivity extends Activity {
     private WebView web;
     private TextView status;
     private boolean loaded;
+    private TextView menu;
+    private boolean onSettingsPage;
     private ValueCallback<Uri[]> fileCallback;
 
     private final Runnable poll = new Runnable() {
@@ -52,11 +69,13 @@ public class MainActivity extends Activity {
                 web.loadUrl(URL_N8N);
                 web.setVisibility(View.VISIBLE);
                 status.setVisibility(View.GONE);
+                showMenuButton();
             } else if (!ServerService.ready) {
                 loaded = false;
                 web.setVisibility(View.INVISIBLE);
                 status.setVisibility(View.VISIBLE);
                 status.setText(ServerService.status);
+                showMenuButton();
             }
             handler.postDelayed(this, 500);
         }
@@ -65,6 +84,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        setRequestedOrientation(DISPLAY_MODES[displayMode()]);
+        useCutout(getResources().getConfiguration());
+        fullScreen();
         FrameLayout root = new FrameLayout(this);
 
         web = new WebView(this);
@@ -79,6 +101,14 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         web.addJavascriptInterface(new Bridge(), "N8nLuna");
         web.setWebViewClient(new WebViewClient() {
+            // Juga terpanggil saat n8n pindah halaman tanpa memuat ulang.
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                String path = Uri.parse(url).getPath();
+                onSettingsPage = path != null && path.startsWith("/settings");
+                showMenuButton();
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String host = request.getUrl().getHost();
@@ -123,23 +153,25 @@ public class MainActivity extends Activity {
         status.setPadding(48, 48, 48, 48);
         status.setOnClickListener(v -> startServer());
 
-        // Tombol kecil untuk membuka menu.
-        TextView menu = new TextView(this);
-        menu.setText("\u22ee");
-        menu.setTextSize(22);
+        // Hanya tampil di halaman Settings n8n dan di layar pemasangan.
+        menu = new TextView(this);
+        menu.setText("\u2699 Pengaturan aplikasi");
         menu.setTextColor(0xffffffff);
-        menu.setBackgroundColor(0x99171433);
-        menu.setGravity(Gravity.CENTER);
+        menu.setBackgroundColor(0xee171433);
         menu.setOnClickListener(v -> showMenu());
-        int size = (int) (36 * getResources().getDisplayMetrics().density);
-        FrameLayout.LayoutParams corner =
-                new FrameLayout.LayoutParams(size, size, Gravity.BOTTOM | Gravity.END);
-        corner.setMargins(0, 0, size / 3, size * 2);
+        int space = (int) (12 * getResources().getDisplayMetrics().density);
+        menu.setPadding(space, space, space, space);
+        FrameLayout.LayoutParams corner = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        corner.setMargins(0, 0, space, space);
 
         root.addView(web);
         root.addView(status);
         root.addView(menu, corner);
         setContentView(root);
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> avoidKeyboard(root));
+        useHardwareKeyboard(getResources().getConfiguration());
 
         if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -182,9 +214,9 @@ public class MainActivity extends Activity {
 
     private void showMenu() {
         String[] items = {"Muat ulang", "Buka di Chrome (untuk login OAuth)",
-                "Izinkan jalan di latar belakang", "Lihat log", "Alamat publik (tunnel)"};
+                "Izinkan jalan di latar belakang", "Lihat log", "Alamat publik (tunnel)", "Mode layar"};
         new AlertDialog.Builder(this)
-                .setTitle("n8n")
+                .setTitle("Pengaturan aplikasi")
                 .setItems(items, (dialog, which) -> {
                     if (which == 0) {
                         web.reload();
@@ -202,6 +234,8 @@ public class MainActivity extends Activity {
                         }
                     } else if (which == 4) {
                         askPublicUrl();
+                    } else if (which == 5) {
+                        chooseDisplay();
                     } else {
                         TextView text = new TextView(this);
                         text.setText(ServerService.log());
@@ -228,7 +262,7 @@ public class MainActivity extends Activity {
         input.setSingleLine(true);
         input.setHint("https://....trycloudflare.com");
         input.setText(getSharedPreferences("server", MODE_PRIVATE).getString("url", ""));
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Alamat publik (kosongkan untuk lokal)")
                 .setView(input)
                 .setNegativeButton("Batal", null)
@@ -249,7 +283,98 @@ public class MainActivity extends Activity {
                     startForegroundService(
                             new Intent(this, ServerService.class).setAction("restart"));
                 })
+                .create();
+        keyboardFlag(dialog.getWindow(), getResources().getConfiguration());
+        dialog.show();
+    }
+
+    private int displayMode() {
+        int mode = getPreferences(MODE_PRIVATE).getInt("display", 0);
+        return mode >= 0 && mode < DISPLAY_MODES.length ? mode : 0;
+    }
+
+    private void chooseDisplay() {
+        new AlertDialog.Builder(this)
+                .setTitle("Mode layar")
+                .setSingleChoiceItems(DISPLAY_NAMES, displayMode(), (d, i) -> {
+                    d.dismiss();
+                    getPreferences(MODE_PRIVATE).edit().putInt("display", i).apply();
+                    setRequestedOrientation(DISPLAY_MODES[i]);
+                })
+                .setNegativeButton("Batal", null)
                 .show();
+    }
+
+    private void showMenuButton() {
+        if (menu == null) return;
+        menu.setVisibility(!loaded || onSettingsPage ? View.VISIBLE : View.GONE);
+    }
+
+    private void fullScreen() {
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) fullScreen();
+    }
+
+    /** Saat mendatar, pakai juga area di samping kamera supaya tidak ada bar hitam. */
+    private void useCutout(Configuration config) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return;
+        WindowManager.LayoutParams attributes = getWindow().getAttributes();
+        attributes.layoutInDisplayCutoutMode =
+                config.orientation == Configuration.ORIENTATION_LANDSCAPE
+                        ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT;
+        getWindow().setAttributes(attributes);
+    }
+
+    /** Pada layar penuh, ruang untuk keyboard layar harus diberikan sendiri. */
+    private void avoidKeyboard(View root) {
+        Rect visible = new Rect();
+        root.getWindowVisibleDisplayFrame(visible);
+        int[] position = new int[2];
+        root.getLocationOnScreen(position);
+        int covered = position[1] + root.getHeight() - visible.bottom;
+        int padding = covered > root.getHeight() / 5 ? covered : 0;
+        if (root.getPaddingBottom() != padding) root.setPadding(0, 0, 0, padding);
+    }
+
+    private static boolean hasHardwareKeyboard(Configuration config) {
+        return config.keyboard == Configuration.KEYBOARD_QWERTY
+                && config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES;
+    }
+
+    /** Selama keyboard fisik terpasang, jangan panggil keyboard layar beserta barnya. */
+    private static void keyboardFlag(Window window, Configuration config) {
+        int flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+        if (hasHardwareKeyboard(config)) window.addFlags(flag);
+        else window.clearFlags(flag);
+    }
+
+    private void useHardwareKeyboard(Configuration config) {
+        InputMethodManager input = getSystemService(InputMethodManager.class);
+        if (hasHardwareKeyboard(config)) {
+            input.hideSoftInputFromWindow(web.getWindowToken(), 0);
+        }
+        keyboardFlag(getWindow(), config);
+        input.restartInput(web);
+        web.requestFocus();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        useCutout(config);
+        useHardwareKeyboard(config);
     }
 
     private void openMenuIfAsked(Intent intent) {
@@ -264,10 +389,10 @@ public class MainActivity extends Activity {
         openMenuIfAsked(intent);
     }
 
-    /** Ctrl+Alt+M membuka menu saat memakai keyboard fisik. */
+    /** Ctrl+Alt+S membuka pengaturan saat memakai keyboard fisik. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getKeyCode() == KeyEvent.KEYCODE_M && event.isCtrlPressed()
+        if (event.getKeyCode() == KeyEvent.KEYCODE_S && event.isCtrlPressed()
                 && event.isAltPressed()) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 showMenu();
