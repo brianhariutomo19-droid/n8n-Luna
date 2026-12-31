@@ -58,7 +58,6 @@ public class MainActivity extends Activity {
     private TextView status;
     private boolean loaded;
     private TextView menu;
-    private boolean onSettingsPage;
     private ValueCallback<Uri[]> fileCallback;
 
     private final Runnable poll = new Runnable() {
@@ -101,12 +100,14 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         web.addJavascriptInterface(new Bridge(), "N8nLuna");
         web.setWebViewClient(new WebViewClient() {
-            // Juga terpanggil saat n8n pindah halaman tanpa memuat ulang.
             @Override
-            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
-                String path = Uri.parse(url).getPath();
-                onSettingsPage = path != null && path.startsWith("/settings");
-                showMenuButton();
+            public void onPageFinished(WebView view, String url) {
+                try (java.io.InputStream in = getAssets().open("menu.js")) {
+                    view.evaluateJavascript(new java.util.Scanner(in, "UTF-8")
+                            .useDelimiter("\\A").next(), null);
+                } catch (java.io.IOException e) {
+                    throw new IllegalStateException(e);
+                }
             }
 
             @Override
@@ -153,7 +154,7 @@ public class MainActivity extends Activity {
         status.setPadding(48, 48, 48, 48);
         status.setOnClickListener(v -> startServer());
 
-        // Hanya tampil di halaman Settings n8n dan di layar pemasangan.
+        // Hanya tampil di layar pemasangan; di n8n menunya ada di daftar Settings.
         menu = new TextView(this);
         menu.setText("\u2699 Pengaturan aplikasi");
         menu.setTextColor(0xffffffff);
@@ -184,6 +185,11 @@ public class MainActivity extends Activity {
     }
 
     private class Bridge {
+        @JavascriptInterface
+        public void openSettings() {
+            handler.post(MainActivity.this::showMenu);
+        }
+
         @JavascriptInterface
         public void save(String key, String base64, String mime) {
             if (!token.equals(key)) return;
@@ -307,7 +313,7 @@ public class MainActivity extends Activity {
 
     private void showMenuButton() {
         if (menu == null) return;
-        menu.setVisibility(!loaded || onSettingsPage ? View.VISIBLE : View.GONE);
+        menu.setVisibility(loaded ? View.GONE : View.VISIBLE);
     }
 
     private void fullScreen() {
