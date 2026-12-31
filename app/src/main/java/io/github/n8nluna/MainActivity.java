@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 try (java.io.InputStream in = getAssets().open("menu.js")) {
                     view.evaluateJavascript(new java.util.Scanner(in, "UTF-8")
-                            .useDelimiter("\\A").next(), null);
+                            .useDelimiter("\\A").next().replace("__TOKEN__", token), null);
                 } catch (java.io.IOException e) {
                     throw new IllegalStateException(e);
                 }
@@ -186,8 +186,18 @@ public class MainActivity extends Activity {
 
     private class Bridge {
         @JavascriptInterface
-        public void openSettings() {
-            handler.post(MainActivity.this::showMenu);
+        public void action(String key, int which) {
+            if (token.equals(key)) handler.post(() -> runAction(which));
+        }
+
+        @JavascriptInterface
+        public int displayMode(String key) {
+            return MainActivity.this.displayMode();
+        }
+
+        @JavascriptInterface
+        public void setDisplay(String key, int mode) {
+            if (token.equals(key)) handler.post(() -> applyDisplay(mode));
         }
 
         @JavascriptInterface
@@ -223,44 +233,46 @@ public class MainActivity extends Activity {
                 "Izinkan jalan di latar belakang", "Lihat log", "Alamat publik (tunnel)", "Mode layar"};
         new AlertDialog.Builder(this)
                 .setTitle("Pengaturan aplikasi")
-                .setItems(items, (dialog, which) -> {
-                    if (which == 0) {
-                        web.reload();
-                    } else if (which == 1) {
-                        open(Uri.parse(URL_N8N));
-                    } else if (which == 2) {
-                        try {
-                            startActivity(new Intent(
-                                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                                    Uri.parse("package:" + getPackageName())));
-                        } catch (ActivityNotFoundException e) {
-                            startActivity(new Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.parse("package:" + getPackageName())));
-                        }
-                    } else if (which == 4) {
-                        askPublicUrl();
-                    } else if (which == 5) {
-                        chooseDisplay();
-                    } else {
-                        TextView text = new TextView(this);
-                        text.setText(ServerService.log());
-                        text.setTextIsSelectable(true);
-                        text.setPadding(32, 32, 32, 32);
-                        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-                        scroll.addView(text);
-                        new AlertDialog.Builder(this)
-                                .setTitle("Log")
-                                .setView(scroll)
-                                .setPositiveButton("Tutup", null)
-                                .setNeutralButton("Salin log", (d, w) ->
-                                        getSystemService(android.content.ClipboardManager.class)
-                                                .setPrimaryClip(android.content.ClipData
-                                                        .newPlainText("log", ServerService.log())))
-                                .show();
-                    }
-                })
+                .setItems(items, (dialog, which) -> runAction(which))
                 .show();
+    }
+
+    private void runAction(int which) {
+        if (which == 0) {
+            web.reload();
+        } else if (which == 1) {
+            open(Uri.parse(URL_N8N));
+        } else if (which == 2) {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (ActivityNotFoundException e) {
+                startActivity(new Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            }
+        } else if (which == 4) {
+            askPublicUrl();
+        } else if (which == 5) {
+            chooseDisplay();
+        } else {
+            TextView text = new TextView(this);
+            text.setText(ServerService.log());
+            text.setTextIsSelectable(true);
+            text.setPadding(32, 32, 32, 32);
+            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(text);
+            new AlertDialog.Builder(this)
+                    .setTitle("Log")
+                    .setView(scroll)
+                    .setPositiveButton("Tutup", null)
+                    .setNeutralButton("Salin log", (d, w) ->
+                            getSystemService(android.content.ClipboardManager.class)
+                                    .setPrimaryClip(android.content.ClipData
+                                            .newPlainText("log", ServerService.log())))
+                    .show();
+        }
     }
 
     private void askPublicUrl() {
@@ -304,11 +316,16 @@ public class MainActivity extends Activity {
                 .setTitle("Mode layar")
                 .setSingleChoiceItems(DISPLAY_NAMES, displayMode(), (d, i) -> {
                     d.dismiss();
-                    getPreferences(MODE_PRIVATE).edit().putInt("display", i).apply();
-                    setRequestedOrientation(DISPLAY_MODES[i]);
+                    applyDisplay(i);
                 })
                 .setNegativeButton("Batal", null)
                 .show();
+    }
+
+    private void applyDisplay(int mode) {
+        if (mode < 0 || mode >= DISPLAY_MODES.length) return;
+        getPreferences(MODE_PRIVATE).edit().putInt("display", mode).apply();
+        setRequestedOrientation(DISPLAY_MODES[mode]);
     }
 
     private void showMenuButton() {
