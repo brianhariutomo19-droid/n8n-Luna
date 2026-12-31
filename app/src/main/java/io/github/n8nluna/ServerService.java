@@ -329,10 +329,19 @@ public class ServerService extends Service {
 
     private void serve() throws Exception {
         // Port tetap, supaya alamat OAuth dan webhook tidak berubah.
-        try (ServerSocket s = new ServerSocket(PORT, 1, InetAddress.getByName("127.0.0.1"))) {
-            s.setReuseAddress(true);
-        } catch (IOException e) {
-            throw new IOException("Port " + PORT + " sedang dipakai. Matikan n8n di Termux dulu.");
+        // n8n lama butuh waktu untuk mati saat dinyalakan ulang, jadi tunggu sampai 60 detik.
+        for (int i = 0; ; i++) {
+            try (ServerSocket s = new ServerSocket(PORT, 1,
+                    InetAddress.getByName("127.0.0.1"))) {
+                break;
+            } catch (IOException e) {
+                if (i == 60) {
+                    throw new IOException("Port " + PORT + " sedang dipakai. "
+                            + "Paksa berhenti aplikasi ini, atau matikan n8n di Termux.");
+                }
+                status = "Menunggu n8n yang lama berhenti...";
+                Thread.sleep(1000);
+            }
         }
         try (InputStream in = getAssets().open("netfix.js")) {
             Files.copy(in, new File(rootfs, "opt/netfix.js").toPath(),
