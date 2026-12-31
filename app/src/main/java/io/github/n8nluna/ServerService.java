@@ -126,6 +126,7 @@ public class ServerService extends Service {
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "n8nluna:server");
             wakeLock.acquire();
             rootfs = new File(getFilesDir(), "rootfs");
+            killLeftovers();
             prepareLibs();
             install();
             serve();
@@ -144,6 +145,26 @@ public class ServerService extends Service {
         String[] lines = log().split("\n");
         int from = Math.max(0, lines.length - count);
         return String.join("\n", Arrays.copyOfRange(lines, from, lines.length));
+    }
+
+    /** n8n lama bisa tetap hidup setelah aplikasi di-update dan masih memegang port. */
+    private static void killLeftovers() {
+        File[] entries = new File("/proc").listFiles();
+        if (entries == null) return;
+        for (File entry : entries) {
+            try {
+                int pid = Integer.parseInt(entry.getName());
+                // Hanya proses milik aplikasi ini sendiri.
+                if (pid == android.os.Process.myPid()
+                        || android.system.Os.stat(entry.getPath()).st_uid
+                                != android.os.Process.myUid()) {
+                    continue;
+                }
+                android.os.Process.killProcess(pid);
+            } catch (NumberFormatException | android.system.ErrnoException ignored) {
+                // Bukan folder proses, atau prosesnya sudah selesai.
+            }
+        }
     }
 
     private void prepareLibs() throws IOException {
