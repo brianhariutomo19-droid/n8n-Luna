@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "47505675204",
+    "project_id": "luna-agnets",
+    "storage_bucket": "luna-agnets.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:47505675204:android:50b804eddcfd9a948f4a91",
+        "android_client_info": {
+          "package_name": "io.github.n8nluna"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvKuhm13pJSAqD6M_xba7_j5jiISYJ6_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
