@@ -7,7 +7,7 @@
   const teks = (el) => el.textContent.trim();
   const KUNCI = '__TOKEN__';
   const AKSI = ['Muat ulang', 'Buka di Chrome', 'Jalan di latar belakang', 'Lihat log',
-    'Alamat publik (tunnel)', 'Mode layar  \u203a'];
+    'Alamat publik (tunnel)', 'Mode layar  \u203a', 'Pantau HP'];
   const LAYAR = ['Otomatis (ikut putaran HP)', 'Lanskap kiri', 'Lanskap kanan', 'Potrait',
     'Potrait terbalik'];
   let panel = [];
@@ -64,6 +64,7 @@
         });
         return;
       }
+      if (i === 6) { pantau(); return; }
       tutup();
       window.N8nLuna.action(KUNCI, i);
     });
@@ -87,7 +88,119 @@
   const baris = (label) => [...document.querySelectorAll('span,div,a,li')]
     .filter((el) => teks(el) === label && !(el.parentElement && teks(el.parentElement) === label));
 
+  // ---------------------------------------------------------------- pantau HP
+  const IKON_PANTAU = '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>';
+  let gpu = null;
+  function namaGpu() {
+    if (gpu !== null) return gpu;
+    gpu = 'tidak diketahui';
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    } catch (e) { /* WebGL tidak tersedia. */ }
+    return gpu;
+  }
+
+  function pantau() {
+    tutup();
+    if (document.querySelector('[data-luna-monitor]')) return;
+    const layar = document.createElement('div');
+    layar.setAttribute('data-luna-monitor', '');
+    layar.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:auto;'
+      + 'overflow-y:auto;background:#171717;color:#eee;padding:16px;box-sizing:border-box;'
+      + 'font-family:sans-serif;font-size:14px;';
+    const kepala = document.createElement('div');
+    kepala.style.cssText = 'display:flex;justify-content:space-between;align-items:center;';
+    const judul = document.createElement('h2');
+    judul.textContent = 'Pantau HP';
+    judul.style.cssText = 'margin:0;font-size:20px;';
+    const x = document.createElement('button');
+    x.textContent = 'Tutup';
+    x.style.cssText = 'padding:8px 16px;border:0;border-radius:6px;background:#333;color:#eee;';
+    kepala.append(judul, x);
+    const isi = document.createElement('div');
+    isi.style.cssText = 'display:grid;gap:10px;margin-top:14px;'
+      + 'grid-template-columns:repeat(auto-fill,minmax(260px,1fr));';
+    layar.append(kepala, isi);
+    ['pointerdown', 'mousedown', 'touchstart', 'click', 'focusin'].forEach((jenis) =>
+      layar.addEventListener(jenis, (e) => e.stopPropagation()));
+    document.body.appendChild(layar);
+
+    function perbarui() {
+      const kartu = JSON.parse(window.N8nLuna.stats(KUNCI));
+      kartu.forEach((k) => { if (k.judul === 'GPU') k.baris.unshift(['Nama', namaGpu()]); });
+      isi.replaceChildren(...kartu.map((k) => {
+        const el = document.createElement('div');
+        el.style.cssText = 'background:#262626;border-radius:10px;padding:12px;';
+        const h = document.createElement('div');
+        h.textContent = k.judul;
+        h.style.cssText = 'font-weight:bold;margin-bottom:6px;';
+        el.appendChild(h);
+        if (k.persen >= 0) {
+          const bar = document.createElement('div');
+          bar.style.cssText = 'height:6px;background:#444;border-radius:3px;margin-bottom:6px;';
+          const penuh = document.createElement('div');
+          penuh.style.cssText = 'height:6px;background:#ff6d00;border-radius:3px;width:'
+            + Math.min(100, k.persen) + '%;';
+          bar.appendChild(penuh);
+          el.appendChild(bar);
+        }
+        k.baris.forEach(([nama, nilai]) => {
+          const b = document.createElement('div');
+          b.style.cssText = 'display:flex;justify-content:space-between;gap:12px;padding:2px 0;';
+          const a = document.createElement('span');
+          a.textContent = nama;
+          a.style.opacity = '.7';
+          const c = document.createElement('span');
+          c.textContent = nilai;
+          c.style.textAlign = 'right';
+          b.append(a, c);
+          el.appendChild(b);
+        });
+        return el;
+      }));
+    }
+    perbarui();
+    const jam = setInterval(perbarui, 2000);
+    x.onclick = () => { clearInterval(jam); layar.remove(); };
+  }
+
+  // Tombol di sidebar, tepat di atas ikon kardus (Templates).
+  function tombolPantau() {
+    const kardus = document.querySelector(
+      '[data-test-id="main-sidebar-templates"],[data-testid="main-sidebar-templates"]');
+    if (!kardus || kardus.parentElement.querySelector('[data-luna-pantau]')) return;
+    const item = kardus.cloneNode(true);
+    ['id', 'href', 'data-test-id', 'data-testid'].forEach((a) => item.removeAttribute(a));
+    item.querySelectorAll('[href],[data-test-id],[data-testid]').forEach((el) =>
+      ['href', 'data-test-id', 'data-testid'].forEach((a) => el.removeAttribute(a)));
+    item.setAttribute('data-luna-pantau', '');
+    item.setAttribute('title', 'Pantau HP');
+    item.setAttribute('aria-label', 'Pantau HP');
+    const jalan = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+    for (let n = jalan.nextNode(); n; n = jalan.nextNode()) {
+      if (n.nodeValue.trim() === 'Templates') n.nodeValue = 'Pantau HP';
+    }
+    const svg = item.querySelector('svg');
+    if (svg) {
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.innerHTML = IKON_PANTAU;
+    }
+    item.style.cursor = 'pointer';
+    item.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      pantau();
+    }, true);
+    kardus.parentElement.insertBefore(item, kardus);
+  }
+
   function sisipkan() {
+    tombolPantau();
     for (const contoh of baris('Personal')) {
       const daftar = contoh.parentElement;
       // Pastikan ini menu Settings, bukan tulisan "Personal" di tempat lain.

@@ -191,6 +191,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String stats(String key) {
+            return token.equals(key) ? DeviceStats.read(MainActivity.this) : "[]";
+        }
+
+        @JavascriptInterface
         public int displayMode(String key) {
             return MainActivity.this.displayMode();
         }
