@@ -129,6 +129,7 @@ public class ServerService extends Service {
             killLeftovers();
             prepareLibs();
             install();
+            installFfmpeg();
             serve();
         } catch (Exception e) {
             if (!stopped) {
@@ -308,6 +309,14 @@ public class ServerService extends Service {
         installed.createNewFile();
     }
 
+    /** Dipisah dari install() supaya pemasangan lama juga mendapat FFmpeg. */
+    private void installFfmpeg() throws Exception {
+        if (new File(rootfs, "usr/bin/ffmpeg").exists()) return;
+        // Kalau gagal, n8n tetap dinyalakan dan dicoba lagi lain kali.
+        run(guest("apt-get update && DEBIAN_FRONTEND=noninteractive "
+                + "apt-get install -y ffmpeg"), "Memasang FFmpeg...");
+    }
+
     private void extract(String name, String url, String sha256, File dest)
             throws Exception {
         File file = new File(getCacheDir(), name + ".tar.gz");
@@ -379,6 +388,8 @@ public class ServerService extends Service {
         env.put("GENERIC_TIMEZONE", zone);
         env.put("TZ", zone);
         env.put("NODE_OPTIONS", "--require /opt/netfix.js");
+        // Aktifkan node Execute Command (dipakai untuk menjalankan FFmpeg).
+        env.put("NODES_EXCLUDE", "[]");
 
         // Alamat tunnel, supaya OAuth dan webhook tidak menunjuk ke localhost.
         String url = getSharedPreferences("server", MODE_PRIVATE).getString("url", "");
